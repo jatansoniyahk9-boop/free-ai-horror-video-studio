@@ -1,5 +1,9 @@
+
+import os
 from pathlib import Path
 from uuid import uuid4
+
+import httpx
 
 from fastapi import (
     FastAPI,
@@ -45,6 +49,51 @@ def health():
         "status": "ok",
         "model": "Wan 2.2 I2V 14B"
     }
+
+
+@app.get("/api/token-check")
+async def token_check():
+    token = os.getenv("HF_TOKEN")
+
+    if not token:
+        return {
+            "status": "missing",
+            "message": "HF_TOKEN is not configured."
+        }
+
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            response = await client.get(
+                "https://huggingface.co/api/whoami-v2",
+                headers={
+                    "Authorization": f"Bearer {token}"
+                }
+            )
+
+        if response.status_code == 200:
+            return {
+                "status": "valid",
+                "message": "Hugging Face token was accepted."
+            }
+
+        if response.status_code in [401, 403]:
+            return {
+                "status": "invalid_or_limited",
+                "message": "Token was rejected or lacks required access.",
+                "http_status": response.status_code
+            }
+
+        return {
+            "status": "check_failed",
+            "message": "Hugging Face returned an unexpected response.",
+            "http_status": response.status_code
+        }
+
+    except httpx.RequestError:
+        return {
+            "status": "connection_error",
+            "message": "Could not connect to Hugging Face."
+        }
 
 
 async def run_generation(
