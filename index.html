@@ -5,6 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Free AI Horror Video Studio</title>
+
 <style>
 body {
   margin: 0;
@@ -18,7 +19,7 @@ body {
   margin: auto;
 }
 h1 { color: #ff4545; }
-textarea, select, input, button {
+textarea, input, select, button {
   width: 100%;
   box-sizing: border-box;
   padding: 13px;
@@ -34,36 +35,56 @@ button {
   font-weight: bold;
   font-size: 16px;
 }
-label { display: block; margin-top: 12px; }
+button:disabled {
+  opacity: 0.5;
+}
+label {
+  display: block;
+  margin-top: 12px;
+}
 #status {
   padding: 12px;
   background: #25252c;
   border-radius: 8px;
   margin-top: 15px;
+  overflow-wrap: anywhere;
+}
+video {
+  width: 100%;
+  margin-top: 18px;
+  border-radius: 10px;
+  background: black;
+}
+#download {
+  display: none;
+  color: #ff7777;
+  margin-top: 15px;
+}
+.note {
+  color: #bbb;
+  font-size: 13px;
 }
 </style>
 </head>
+
 <body>
 <div class="container">
+
 <h1>Free AI Horror Video Studio</h1>
-<p>Create cinematic horror video prompts.</p>
+<p>Create cinematic AI horror videos with Wan 2.2.</p>
 
 <label>Describe Your Horror Scene</label>
 <textarea id="prompt" rows="5"
 placeholder="Describe your horror video scene..."></textarea>
 
-<label>Add Reference Image</label>
-<input type="file" id="image" accept="image/*">
+<label>Upload Reference Image (Required)</label>
+<input type="file" id="image" accept="image/jpeg,image/png,image/webp">
 
-<label>Add Reference Audio</label>
-<input type="file" id="audio" accept="audio/*">
-
-<label>Aspect Ratio</label>
-<select id="ratio">
-<option>9:16</option>
-<option>16:9</option>
-<option>1:1</option>
-</select>
+<p class="note">
+Wan 2.2 Image-to-Video requires a reference image.
+The output shape follows the uploaded image.
+Audio input is not supported yet.
+</p>
 
 <label>Video Duration</label>
 <select id="duration">
@@ -74,35 +95,57 @@ placeholder="Describe your horror video scene..."></textarea>
 <option value="8">8 Seconds</option>
 </select>
 
-<button onclick="generateVideo()">Generate Video</button>
+<button id="generate" onclick="generateVideo()">
+Generate Video
+</button>
 
 <div id="status">Ready to create.</div>
+
+<video id="preview" controls playsinline style="display:none"></video>
+
+<a id="download" download="horror-video.mp4">
+Download Generated Video
+</a>
+
 </div>
 
 <script>
+const statusBox = document.getElementById("status");
+const button = document.getElementById("generate");
+const preview = document.getElementById("preview");
+const downloadLink = document.getElementById("download");
+
+function wait(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 async function generateVideo() {
   const prompt = document.getElementById("prompt").value.trim();
-  const status = document.getElementById("status");
+  const image = document.getElementById("image").files[0];
+  const duration = document.getElementById("duration").value;
 
   if (!prompt) {
-    status.textContent = "Please enter a video prompt.";
+    statusBox.textContent = "Please enter a video prompt.";
     return;
   }
 
+  if (!image) {
+    statusBox.textContent = "Please upload a reference image.";
+    return;
+  }
+
+  button.disabled = true;
+  preview.style.display = "none";
+  downloadLink.style.display = "none";
+
   const data = new FormData();
   data.append("prompt", prompt);
-  data.append("aspect_ratio", document.getElementById("ratio").value);
-  data.append("duration", document.getElementById("duration").value);
-
-  const image = document.getElementById("image").files[0];
-  const audio = document.getElementById("audio").files[0];
-
-  if (image) data.append("reference_image", image);
-  if (audio) data.append("reference_audio", audio);
-
-  status.textContent = "Sending request...";
+  data.append("duration", duration);
+  data.append("reference_image", image);
 
   try {
+    statusBox.textContent = "Sending your request...";
+
     const response = await fetch("/api/generate", {
       method: "POST",
       body: data
@@ -110,13 +153,66 @@ async function generateVideo() {
 
     const result = await response.json();
 
-    if (!response.ok) throw new Error(result.detail || "Request failed");
+    if (!response.ok) {
+      throw new Error(result.detail || "Request failed.");
+    }
 
-    status.textContent = result.message || result.status;
+    const jobId = result.job_id;
+
+    if (!jobId) {
+      throw new Error("Job ID was not received.");
+    }
+
+    statusBox.textContent = "Request accepted. Waiting for video generation...";
+
+    for (let i = 0; i < 180; i++) {
+      await wait(5000);
+
+      const statusResponse = await fetch(
+        "/api/status/" + encodeURIComponent(jobId)
+      );
+
+      const job = await statusResponse.json();
+
+      if (!statusResponse.ok) {
+        throw new Error(job.detail || "Could not check job status.");
+      }
+
+      if (job.status === "completed") {
+        if (!job.video_url) {
+          throw new Error("Video URL was not received.");
+        }
+
+        const videoUrl = job.video_url;
+
+        preview.src = videoUrl;
+        preview.style.display = "block";
+
+        downloadLink.href = videoUrl;
+        downloadLink.style.display = "block";
+
+        statusBox.textContent = "Video generated successfully!";
+        return;
+      }
+
+      if (job.status === "failed") {
+        throw new Error(job.message || "Video generation failed.");
+      }
+
+      statusBox.textContent =
+        "Video is being generated... Please wait. (" +
+        (i + 1) * 5 + " seconds)";
+    }
+
+    throw new Error("Generation is taking too long. Check again later.");
+
   } catch (error) {
-    status.textContent = "Backend connection error: " + error.message;
+    statusBox.textContent = "Error: " + error.message;
+  } finally {
+    button.disabled = false;
   }
 }
 </script>
+
 </body>
 </html>
