@@ -1,8 +1,19 @@
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
 from pathlib import Path
 from uuid import uuid4
+
+from fastapi import (
+    FastAPI,
+    UploadFile,
+    File,
+    Form,
+    HTTPException,
+    BackgroundTasks
+)
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+
+from model_adapter import VideoModelAdapter
+
 
 app = FastAPI(title="Free AI Horror Video Studio")
 
@@ -15,21 +26,72 @@ app.add_middleware(
 
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "uploads"
+
 UPLOAD_DIR.mkdir(exist_ok=True)
 
 jobs = {}
+
 MAX_FILE_SIZE = 15 * 1024 * 1024
+
 
 @app.get("/")
 def home():
     return FileResponse(BASE_DIR / "index.html")
 
+
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "model": "Wan 2.2 I2V 14B"
+    }
+
+
+async def run_generation(
+    job_id,
+    prompt,
+    aspect_ratio,
+    duration,
+    image_path
+):
+    try:
+        jobs[job_id] = {
+            "status": "processing",
+            "message": "Wan 2.2 is generating your video."
+        }
+
+        adapter = VideoModelAdapter()
+
+        result = await adapter.generate_video(
+            prompt=prompt,
+            aspect_ratio=aspect_ratio,
+            duration=duration,
+            reference_image=image_path,
+            reference_audio=None
+        )
+
+        video_path = Path(result["video_path"]).resolve()
+
+        if not video_path.is_file():
+            raise RuntimeError("Generated video file not found.")
+
+        jobs[job_id] = {
+            "status": "completed",
+            "message": "Video generated successfully.",
+            "video_path": str(video_path),
+            "video_url": f"/api/video/{job_id}"
+        }
+
+    except Exception as error:
+        jobs[job_id] = {
+            "status": "failed",
+            "message": str(error)
+        }
+
 
 @app.post("/api/generate")
 async def generate(
+    background_tasks: BackgroundTasks,
     prompt: str = Form(...),
     aspect_ratio: str = Form("9:16"),
     duration: int = Form(5),
@@ -37,53 +99,101 @@ async def generate(
     reference_audio: UploadFile = File(None)
 ):
     if not prompt.strip():
-        raise HTTPException(400, "Prompt is required")
+        raise HTTPException(400, "Prompt is required.")
 
     if aspect_ratio not in ["9:16", "16:9", "1:1"]:
-        raise HTTPException(400, "Invalid aspect ratio")
+        raise HTTPException(400, "Invalid aspect ratio.")
 
     if duration < 4 or duration > 8:
-        raise HTTPException(400, "Duration must be 4 to 8 seconds")
+        raise HTTPException(
+            400,
+            "Duration must be 4 to 8 seconds."
+        )
 
-    saved_files = []
+    if not reference_image:
+        raise HTTPException(
+            400,
+            "Please upload a reference image. Wan 2.2 requires an image."
+        )
 
-    for upload, allowed in [
-        (reference_image, ["image/jpeg", "image/png", "image/webp"]),
-        (reference_audio, ["audio/mpeg", "audio/wav", "audio/mp4", "audio/x-wav"])
+    if reference_audio:
+        raise HTTPException(
+            400,
+            "Reference audio is not supported by this model yet."
+        )
+
+    if reference_image.content_type not in [
+        "image/jpeg",
+        "image/png",
+        "image/webp"
     ]:
-        if upload:
-            if upload.content_type not in allowed:
-                raise HTTPException(400, "Unsupported reference file type")
+        raise HTTPException(400, "Unsupported image format.")
 
-            data = await upload.read(MAX_FILE_SIZE + 1)
+    image_data = await reference_image.read(MAX_FILE_SIZE + 1)
 
-            if len(data) > MAX_FILE_SIZE:
-                raise HTTPException(400, "Reference file is too large")
+    if len(image_data) > MAX_FILE_SIZE:
+        raise HTTPException(400, "Reference image is too large.")
 
-            suffix = Path(upload.filename or "").suffix.lower()
-            if suffix not in [".jpg", ".jpeg", ".png", ".webp",
-                              ".mp3", ".wav", ".m4a"]:
-                suffix = ".bin"
+    suffix = Path(
+        reference_image.filename or ""
+    ).suffix.lower()
 
-            path = UPLOAD_DIR / (str(uuid4()) + suffix)
-            path.write_bytes(data)
-            saved_files.append(str(path))
+    if suffix not in [".jpg", ".jpeg", ".png", ".webp"]:
+        suffix = ".jpg"
+
+    image_path = UPLOAD_DIR / f"{uuid4()}{suffix}"
+    image_path.write_bytes(image_data)
 
     job_id = str(uuid4())
 
     jobs[job_id] = {
-        "status": "waiting_for_model",
-        "message": "Video model is not connected yet."
+        "status": "queued",
+        "message": "Your video request has been queued."
     }
+
+    background_tasks.add_task(
+        run_generation,
+        job_id,
+        prompt,
+        aspect_ratio,
+        duration,
+        str(image_path)
+    )
 
     return {
         "job_id": job_id,
         **jobs[job_id]
     }
 
+
 @app.get("/api/status/{job_id}")
 def job_status(job_id: str):
     if job_id not in jobs:
-        raise HTTPException(404, "Job not found")
+        raise HTTPException(404, "Job not found.")
 
-    return {"job_id": job_id, **jobs[job_id]}
+    return {
+        "job_id": job_id,
+        **jobs[job_id]
+    }
+
+
+@app.get("/api/video/{job_id}")
+def get_video(job_id: str):
+    if job_id not in jobs:
+        raise HTTPException(404, "Job not found.")
+
+    job = jobs[job_id]
+
+    if job["status"] != "completed":
+        raise HTTPException(409, "Video is not ready yet.")
+
+    video_path = Path(job["video_path"])
+
+    if not video_path.is_file():
+        raise HTTPException(404, "Generated video file not found.")
+
+    return FileResponse(
+        video_path,
+        media_type="video/mp4",
+        filename=f"horror_video_{job_id}.mp4"
+    )
