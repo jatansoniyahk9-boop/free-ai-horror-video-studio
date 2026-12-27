@@ -1,1 +1,122 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Free AI Horror Video Studio</title>
+<style>
+body {
+  margin: 0;
+  padding: 18px;
+  background: #101014;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+.container {
+  max-width: 600px;
+  margin: auto;
+}
+h1 { color: #ff4545; }
+textarea, select, input, button {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 13px;
+  margin: 9px 0;
+  border-radius: 8px;
+  border: 1px solid #555;
+  background: #202027;
+  color: white;
+}
+button {
+  background: #d62828;
+  border: none;
+  font-weight: bold;
+  font-size: 16px;
+}
+label { display: block; margin-top: 12px; }
+#status {
+  padding: 12px;
+  background: #25252c;
+  border-radius: 8px;
+  margin-top: 15px;
+}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>Free AI Horror Video Studio</h1>
+<p>Create cinematic horror video prompts.</p>
+
+<label>Describe Your Horror Scene</label>
+<textarea id="prompt" rows="5"
+placeholder="Describe your horror video scene..."></textarea>
+
+<label>Add Reference Image</label>
+<input type="file" id="image" accept="image/*">
+
+<label>Add Reference Audio</label>
+<input type="file" id="audio" accept="audio/*">
+
+<label>Aspect Ratio</label>
+<select id="ratio">
+<option>9:16</option>
+<option>16:9</option>
+<option>1:1</option>
+</select>
+
+<label>Video Duration</label>
+<select id="duration">
+<option value="4">4 Seconds</option>
+<option value="5" selected>5 Seconds</option>
+<option value="6">6 Seconds</option>
+<option value="7">7 Seconds</option>
+<option value="8">8 Seconds</option>
+</select>
+
+<button onclick="generateVideo()">Generate Video</button>
+
+<div id="status">Ready to create.</div>
+</div>
+
+<script>
+async function generateVideo() {
+  const prompt = document.getElementById("prompt").value.trim();
+  const status = document.getElementById("status");
+
+  if (!prompt) {
+    status.textContent = "Please enter a video prompt.";
+    return;
+  }
+
+  const data = new FormData();
+  data.append("prompt", prompt);
+  data.append("aspect_ratio", document.getElementById("ratio").value);
+  data.append("duration", document.getElementById("duration").value);
+
+  const image = document.getElementById("image").files[0];
+  const audio = document.getElementById("audio").files[0];
+
+  if (image) data.append("reference_image", image);
+  if (audio) data.append("reference_audio", audio);
+
+  status.textContent = "Sending request...";
+
+  try {
+    const response = await fetch("/api/generate", {
+      method: "POST",
+      body: data
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) throw new Error(result.detail || "Request failed");
+
+    status.textContent = result.message || result.status;
+  } catch (error) {
+    status.textContent = "Backend connection error: " + error.message;
+  }
+}
+</script>
+</body>
+</html>
