@@ -64,6 +64,15 @@ video {
   color: #bbb;
   font-size: 13px;
 }
+#imagePreview {
+  display: none;
+  width: 100%;
+  max-height: 350px;
+  object-fit: contain;
+  margin-top: 12px;
+  border-radius: 10px;
+  background: #202027;
+}
 </style>
 </head>
 
@@ -79,6 +88,8 @@ placeholder="Describe your horror video scene..."></textarea>
 
 <label>Upload Reference Image (Required)</label>
 <input type="file" id="image" accept="image/jpeg,image/png,image/webp">
+
+<img id="imagePreview" alt="Reference image preview">
 
 <p class="note">
 Wan 2.2 Image-to-Video requires a reference image.
@@ -114,6 +125,26 @@ const statusBox = document.getElementById("status");
 const button = document.getElementById("generate");
 const preview = document.getElementById("preview");
 const downloadLink = document.getElementById("download");
+const imageInput = document.getElementById("image");
+const imagePreview = document.getElementById("imagePreview");
+
+let currentImageUrl = null;
+
+imageInput.addEventListener("change", () => {
+  if (currentImageUrl) {
+    URL.revokeObjectURL(currentImageUrl);
+    currentImageUrl = null;
+  }
+
+  if (imageInput.files[0]) {
+    currentImageUrl = URL.createObjectURL(imageInput.files[0]);
+    imagePreview.src = currentImageUrl;
+    imagePreview.style.display = "block";
+  } else {
+    imagePreview.removeAttribute("src");
+    imagePreview.style.display = "none";
+  }
+});
 
 function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -121,7 +152,7 @@ function wait(ms) {
 
 async function generateVideo() {
   const prompt = document.getElementById("prompt").value.trim();
-  const image = document.getElementById("image").files[0];
+  const image = imageInput.files[0];
   const duration = document.getElementById("duration").value;
 
   if (!prompt) {
