@@ -125,7 +125,7 @@ class VideoModelAdapter:
 
             "scheduler": "UniPCMultistep",
             "flow_shift": 3.0,
-            "frame_multiplier": "16",
+            "frame_multiplier": 16,
 
             "safe_mode": True,
 
