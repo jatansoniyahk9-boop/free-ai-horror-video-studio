@@ -1,8 +1,9 @@
+
 import json
 import mimetypes
 import os
 from pathlib import Path
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -15,11 +16,9 @@ class ModelNotConfigured(Exception):
 class VideoModelAdapter:
     def __init__(self):
         self.model_name = "Wan 2.2 I2V 14B"
-
         self.space_url = (
             "https://ridinthatjawn-wan-2-2-i2v-14b-custom-lora.hf.space"
         )
-
         self.token = os.getenv("HF_TOKEN")
 
         if not self.token:
@@ -31,10 +30,7 @@ class VideoModelAdapter:
             "X-HF-Authorization": f"Bearer {self.token}"
         }
 
-        self.timeout = httpx.Timeout(
-            900.0,
-            connect=30.0
-        )
+        self.timeout = httpx.Timeout(900.0, connect=30.0)
 
     def headers_for_url(self, url):
         base_host = urlsplit(self.space_url).netloc
@@ -72,7 +68,6 @@ class VideoModelAdapter:
             )
 
         response.raise_for_status()
-
         uploaded = response.json()
 
         if (
@@ -86,86 +81,64 @@ class VideoModelAdapter:
 
         return {
             "path": uploaded[0],
-            "meta": {
-                "_type": "gradio.FileData"
-            },
+            "meta": {"_type": "gradio.FileData"},
             "orig_name": image_path.name
         }
 
     async def submit_generation(
-        self,
-        client,
-        image_data,
-        prompt,
-        duration
+        self, client, image_data, prompt, duration
     ):
         payload = {
             "input_image": image_data,
             "last_image": image_data,
             "prompt": prompt,
-
             "steps": 6,
-
             "negative_prompt": (
                 "cartoon, anime, illustration, CGI, "
                 "unrealistic appearance, distorted face, "
                 "deformed body, extra limbs, blurry, "
                 "low quality, flickering, text, watermark"
             ),
-
             "duration_seconds": float(duration),
-
             "guidance_scale": 1.0,
             "guidance_scale_2": 1.0,
-
             "seed": 42,
             "randomize_seed": True,
-
             "quality": 6,
-
             "scheduler": "UniPCMultistep",
             "flow_shift": 3.0,
             "frame_multiplier": 16,
-
             "safe_mode": True,
-
             "speed_preset": (
                 "Built-in Lightning · 6 steps (balanced)"
             ),
-
             "speed_high_scale": 1.0,
             "speed_low_scale": 1.0,
-
             "my1_repo": "",
             "my1_high": "(None)",
             "my1_hs": 1.0,
             "my1_low": "(None)",
             "my1_ls": 1.0,
-
             "my2_repo": "",
             "my2_high": "(None)",
             "my2_hs": 1.0,
             "my2_low": "(None)",
             "my2_ls": 1.0,
-
             "my3_repo": "",
             "my3_high": "(None)",
             "my3_hs": 1.0,
             "my3_low": "(None)",
             "my3_ls": 1.0,
-
             "my4_repo": "",
             "my4_high": "(None)",
             "my4_hs": 1.0,
             "my4_low": "(None)",
             "my4_ls": 1.0,
-
             "my5_repo": "",
             "my5_high": "(None)",
             "my5_hs": 1.0,
             "my5_low": "(None)",
             "my5_ls": 1.0,
-
             "video_component": True
         }
 
@@ -179,7 +152,6 @@ class VideoModelAdapter:
         )
 
         response.raise_for_status()
-
         result = response.json()
 
         event_id = (
@@ -202,17 +174,12 @@ class VideoModelAdapter:
         )
 
         async with client.stream(
-            "GET",
-            url,
-            headers=self.headers
+            "GET", url, headers=self.headers
         ) as response:
-
             response.raise_for_status()
-
             current_event = None
 
             async for line in response.aiter_lines():
-
                 if line.startswith("event:"):
                     current_event = line[len("event:"):].strip()
 
@@ -227,10 +194,7 @@ class VideoModelAdapter:
                                 "Wan 2.2 returned unreadable result data."
                             ) from error
 
-                        if (
-                            not isinstance(result, list)
-                            or len(result) < 2
-                        ):
+                        if not isinstance(result, list) or len(result) < 2:
                             raise ModelNotConfigured(
                                 "Wan 2.2 returned an incomplete result."
                             )
@@ -250,14 +214,6 @@ class VideoModelAdapter:
         if not isinstance(file_data, dict):
             return None
 
-        url = file_data.get("url")
-
-        if isinstance(url, str) and url.strip():
-            return urljoin(
-                self.space_url + "/",
-                url.strip()
-            )
-
         path = file_data.get("path")
 
         if isinstance(path, str) and path.strip():
@@ -271,6 +227,14 @@ class VideoModelAdapter:
                 f"{quote(path, safe='/')}"
             )
 
+        url = file_data.get("url")
+
+        if isinstance(url, str) and url.strip():
+            if url.startswith(("http://", "https://")):
+                return url
+
+            return f"{self.space_url}/{url.lstrip('/')}"
+
         return None
 
     async def save_video(self, client, result):
@@ -279,20 +243,16 @@ class VideoModelAdapter:
                 "Unexpected Wan 2.2 result format."
             )
 
-        # Output 1 is the download file.
-        # Output 0 is the generated video preview.
         candidates = [
             self.get_file_url(result[1]),
             self.get_file_url(result[0])
         ]
 
-        candidates = [
-            url for url in candidates if url
-        ]
+        candidates = [url for url in candidates if url]
 
         if not candidates:
             raise ModelNotConfigured(
-                "Wan 2.2 did not return a video file URL or path."
+                "Wan 2.2 did not return a video file path."
             )
 
         output_dir = Path("generated_videos")
@@ -301,10 +261,7 @@ class VideoModelAdapter:
         last_error = None
 
         for candidate in candidates:
-            output_path = (
-                output_dir / f"{uuid4()}.mp4"
-            )
-
+            output_path = output_dir / f"{uuid4()}.mp4"
             prefix = bytearray()
 
             try:
@@ -313,22 +270,26 @@ class VideoModelAdapter:
                     candidate,
                     headers=self.headers_for_url(candidate)
                 ) as response:
+                    if response.status_code >= 400:
+                        body = (
+                            await response.aread()
+                        ).decode("utf-8", errors="replace")
 
-                    response.raise_for_status()
+                        raise ModelNotConfigured(
+                            f"Video download HTTP {response.status_code}: "
+                            f"{body[:500]}"
+                        )
 
                     content_type = response.headers.get(
                         "content-type", ""
                     ).lower()
 
                     with output_path.open("wb") as output_file:
-
                         async for chunk in response.aiter_bytes():
-
                             if len(prefix) < 16:
                                 prefix.extend(
                                     chunk[:16 - len(prefix)]
                                 )
-
                             output_file.write(chunk)
 
                 is_mp4 = (
@@ -336,15 +297,12 @@ class VideoModelAdapter:
                     and prefix[4:8] == b"ftyp"
                 )
 
-                is_video = content_type.startswith("video/")
-
-                if not (is_mp4 or is_video):
+                if not is_mp4 and not content_type.startswith("video/"):
                     output_path.unlink(missing_ok=True)
-
                     last_error = (
-                        "The returned file was not verified as a video."
+                        "Downloaded response was not a verified video. "
+                        f"Content-Type: {content_type}"
                     )
-
                     continue
 
                 return str(output_path.resolve())
@@ -354,7 +312,7 @@ class VideoModelAdapter:
                 last_error = str(error)
 
         raise ModelNotConfigured(
-            f"Could not download the generated video. "
+            "Could not download the generated video. "
             f"{last_error or ''}"
         )
 
@@ -367,9 +325,7 @@ class VideoModelAdapter:
         reference_audio=None
     ):
         if not prompt or not prompt.strip():
-            raise ModelNotConfigured(
-                "Prompt is required."
-            )
+            raise ModelNotConfigured("Prompt is required.")
 
         if not reference_image:
             raise ModelNotConfigured(
@@ -382,9 +338,7 @@ class VideoModelAdapter:
             )
 
         if aspect_ratio not in ["9:16", "16:9", "1:1"]:
-            raise ModelNotConfigured(
-                "Invalid aspect ratio."
-            )
+            raise ModelNotConfigured("Invalid aspect ratio.")
 
         if float(duration) < 4 or float(duration) > 8:
             raise ModelNotConfigured(
@@ -395,27 +349,20 @@ class VideoModelAdapter:
             timeout=self.timeout,
             follow_redirects=True
         ) as client:
-
             image_data = await self.upload_image(
-                client,
-                reference_image
+                client, reference_image
             )
 
             event_id = await self.submit_generation(
-                client,
-                image_data,
-                prompt,
-                duration
+                client, image_data, prompt, duration
             )
 
             result = await self.wait_for_result(
-                client,
-                event_id
+                client, event_id
             )
 
             video_path = await self.save_video(
-                client,
-                result
+                client, result
             )
 
             return {
